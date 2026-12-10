@@ -190,18 +190,6 @@ function layout(ratios, width, size, gap, caption, mode, final = true, gridRatio
 var import_obsidian = require("obsidian");
 
 // src/palette.ts
-function box(pixels) {
-  const min = [255, 255, 255];
-  const max = [0, 0, 0];
-  for (const p of pixels) for (let c = 0; c < 3; c++) {
-    const v = p[c] ?? 0;
-    if (v < (min[c] ?? 0)) min[c] = v;
-    if (v > (max[c] ?? 0)) max[c] = v;
-  }
-  const ranges = [0, 1, 2].map((c) => (max[c] ?? 0) - (min[c] ?? 0));
-  const range = Math.max(...ranges);
-  return { pixels, range, channel: ranges.indexOf(range) };
-}
 function hex([r, g, b]) {
   return "#" + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
 }
@@ -216,46 +204,34 @@ function distance(a, b) {
   const db = a[2] - b[2];
   return Math.sqrt(2 * dr * dr + 4 * dg * dg + 3 * db * db) / 3;
 }
-function extractPalette(data, count = 5, regions = 16) {
-  const pixels = [];
+function extractPalette(data, count = 5) {
+  const cells = /* @__PURE__ */ new Map();
+  let total = 0;
   for (let i = 0; i + 3 < data.length; i += 4) {
     if ((data[i + 3] ?? 0) < 128) continue;
-    pixels.push([data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0]);
-  }
-  if (!pixels.length) return [];
-  const boxes = [box(pixels)];
-  while (boxes.length < regions) {
-    let pick = -1;
-    let best = 0;
-    boxes.forEach((b, i) => {
-      const score = b.range * Math.sqrt(b.pixels.length);
-      if (b.pixels.length > 1 && b.range > 0 && score > best) {
-        best = score;
-        pick = i;
-      }
-    });
-    if (pick < 0) break;
-    const target = boxes[pick];
-    if (!target) break;
-    const c = target.channel;
-    const sorted = [...target.pixels].sort((a, b) => a[c] - b[c]);
-    const mid = Math.floor(sorted.length / 2);
-    boxes.splice(pick, 1, box(sorted.slice(0, mid)), box(sorted.slice(mid)));
-  }
-  const candidates = boxes.map((b) => {
-    const sum = [0, 0, 0];
-    for (const p of b.pixels) {
-      sum[0] += p[0];
-      sum[1] += p[1];
-      sum[2] += p[2];
+    const r = data[i] ?? 0;
+    const g = data[i + 1] ?? 0;
+    const b = data[i + 2] ?? 0;
+    const key = r >> 4 << 8 | g >> 4 << 4 | b >> 4;
+    let cell = cells.get(key);
+    if (!cell) {
+      cell = { sum: [0, 0, 0], n: 0 };
+      cells.set(key, cell);
     }
-    const n = b.pixels.length;
+    cell.sum[0] += r;
+    cell.sum[1] += g;
+    cell.sum[2] += b;
+    cell.n++;
+    total++;
+  }
+  if (!total) return [];
+  const candidates = [...cells.values()].map(({ sum, n }) => {
     const rgb = [sum[0] / n, sum[1] / n, sum[2] / n];
-    const weight = n / pixels.length;
-    return { rgb, weight, score: Math.sqrt(weight) * (0.3 + saturation(rgb)) };
+    const weight = n / total;
+    return { rgb, weight, score: Math.sqrt(weight) * (0.15 + saturation(rgb)) };
   }).sort((a, b) => b.score - a.score);
   const chosen = [];
-  for (const minimum of [48, 28, 12, 0]) {
+  for (const minimum of [40, 24, 12, 0]) {
     for (const candidate of candidates) {
       if (chosen.length >= count) break;
       if (chosen.includes(candidate)) continue;
@@ -1196,12 +1172,12 @@ var VistoView = class extends import_obsidian2.BasesView {
       const result = layout(group.prepared.map((tile) => tile.ratio), width, this.size, this.gap, this.caption, this.mode, group.prepared.length === group.items.length, this.gridRatio);
       group.el.style.height = result.height + "px";
       for (let i = result.tiles.length; i < group.visible; i++) group.prepared[i]?.card.remove();
-      result.tiles.forEach((box2, i) => {
+      result.tiles.forEach((box, i) => {
         const prepared = group.prepared[i];
         if (!prepared) return;
         const { card, media } = prepared;
-        Object.assign(card.style, { left: box2.x + "px", top: box2.y + "px", width: box2.width + "px", height: box2.height + this.caption + "px" });
-        media.style.height = box2.height + "px";
+        Object.assign(card.style, { left: box.x + "px", top: box.y + "px", width: box.width + "px", height: box.height + this.caption + "px" });
+        media.style.height = box.height + "px";
         if (card.parentElement !== group.el) group.el.append(card);
       });
       group.visible = result.tiles.length;
