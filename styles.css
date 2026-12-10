@@ -1,0 +1,57 @@
+.visto-gallery { box-sizing: border-box; width: 100%; padding: 0; min-width: 0; min-height: var(--visto-hold, 0); }
+.visto-gallery .visto-group { position: relative; width: 100%; }
+.visto-gallery .visto-group-title { font-size: var(--font-ui-small); color: var(--text-muted); font-weight: var(--font-medium); padding: 12px 0 8px; }
+.visto-gallery .visto-tile { box-sizing: border-box; position: absolute; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 0; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; color: var(--text-normal); text-align: start; min-width: 0; min-height: 0; max-width: none; overflow: hidden; }
+.visto-gallery .visto-tile:hover { background: transparent; box-shadow: none; }
+.visto-gallery .visto-media { position: relative; display: flex; align-items: center; justify-content: center; flex: none; width: 100%; overflow: hidden; background: var(--background-secondary); }
+.visto-gallery .visto-media img { display: block; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: var(--visto-image-fit, contain); position: relative; opacity: 0; transition: opacity 160ms ease-out; }
+.visto-gallery .visto-media img.visto-ready { opacity: 1; }
+.visto-gallery .visto-missing { position: absolute; font-size: var(--font-ui-smaller); color: var(--text-muted); padding: 4px; }
+.visto-gallery .visto-title, .visto-gallery .visto-properties { flex: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--font-ui-small); line-height: 24px; font-weight: var(--font-normal); }
+.visto-gallery .visto-properties { color: var(--text-muted); line-height: 22px; font-size: var(--font-ui-smaller); }
+.visto-gallery .visto-status { min-height: 54px; display: flex; justify-content: center; align-items: center; color: var(--text-muted); font-size: var(--font-ui-small); }
+@media (prefers-reduced-motion: reduce) { .visto-gallery .visto-media img { transition: none; } }
+.visto-gallery .visto-status { overflow-anchor: none; }
+.visto-gallery .visto-tile.visto-entering { animation: visto-reveal 160ms ease-out; }
+@keyframes visto-reveal { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .visto-gallery .visto-tile.visto-entering { animation: none; } }
+.visto-gallery button.visto-media, .visto-gallery button.visto-title { margin: 0; padding: 0; border: 0; box-shadow: none; min-width: 0; min-height: 0; font-weight: var(--font-normal); }
+.visto-gallery button.visto-media { border-radius: var(--visto-radius, 0px); cursor: zoom-in; }
+.visto-gallery button.visto-title { display: block; width: 100%; height: 24px; border-radius: 0; text-align: start; background: transparent; color: var(--text-normal); cursor: pointer; }
+.visto-gallery button.visto-title:hover { text-decoration: underline; background: transparent; }
+.visto-gallery button.visto-media:focus-visible, .visto-gallery button.visto-title:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.visto-lightbox { position: fixed; inset: 0; z-index: var(--layer-modal, 1000); box-sizing: border-box; background: var(--background-primary); color: var(--text-normal); overflow: hidden; outline: none; --visto-viewer-gutter: 48px; }
+.visto-lightbox .visto-lightbox-stage { position: absolute; inset: var(--visto-viewer-gutter); overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; touch-action: pan-y; }
+.visto-lightbox .visto-lightbox-stage.visto-zoomed { cursor: grab; touch-action: none; }
+.visto-lightbox .visto-lightbox-stage.visto-dragging { cursor: grabbing; }
+.visto-lightbox .visto-lightbox-stage img { display: block; flex: none; max-width: none; max-height: none; object-fit: contain; user-select: none; transform-origin: center; }
+.visto-lightbox .visto-lightbox-button { position: absolute; z-index: 1; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 8px; border: 0; background: transparent; box-shadow: none; color: var(--text-muted); cursor: pointer; border-radius: var(--radius-s); }
+.visto-lightbox .visto-lightbox-button:hover:not(:disabled) { color: var(--text-normal); background: var(--background-modifier-hover); }
+.visto-lightbox .visto-lightbox-button:disabled { visibility: hidden; }
+.visto-lightbox .visto-lightbox-button:focus-visible { outline: 2px solid var(--interactive-accent); }
+.visto-lightbox .visto-lightbox-close { top: 8px; right: 8px; }
+.visto-lightbox .visto-lightbox-prev, .visto-lightbox .visto-lightbox-next { top: 50%; transform: translateY(-50%); }
+.visto-lightbox .visto-lightbox-prev { left: 6px; }
+.visto-lightbox .visto-lightbox-next { right: 6px; }
+.visto-lightbox .visto-lightbox-status { font-size: var(--font-ui-small); color: var(--text-muted); }
+.visto-lightbox .visto-lightbox-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 520px) { .visto-lightbox { --visto-viewer-gutter: 34px; } .visto-lightbox .visto-lightbox-prev { left: 0; } .visto-lightbox .visto-lightbox-next { right: 0; } }
+.visto-lightbox { -webkit-app-region: no-drag; }
+
+/* The automatic filmstrip overlays the lower edge without moving the image. */
+.visto-lightbox .visto-filmstrip { position: absolute; z-index: 2; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px; max-width: calc(100% - 60px); overflow: hidden; background: var(--background-primary); border-radius: var(--radius-s); animation: visto-reveal 120ms ease-out; }
+.visto-lightbox.visto-filmstrip-permanent .visto-lightbox-stage { bottom: calc(var(--visto-viewer-gutter) + 66px); }
+.visto-lightbox .visto-filmstrip-thumb { display: block; flex: 0 0 76px; width: 76px; height: 56px; padding: 0; margin: 0; overflow: hidden; border: 0; border-radius: 0; box-shadow: none; background: var(--background-secondary); opacity: .82; cursor: pointer; }
+.visto-lightbox .visto-filmstrip-thumb img, .visto-lightbox .visto-filmstrip-thumb canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.visto-lightbox .visto-filmstrip-thumb:hover, .visto-lightbox .visto-filmstrip-thumb.is-selected { opacity: 1; }
+.visto-lightbox .visto-filmstrip-thumb.is-selected, .visto-lightbox .visto-filmstrip-thumb:focus-visible { outline: 2px solid var(--text-normal); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .visto-lightbox .visto-filmstrip { animation: none; } }
+
+/* Optional metadata remains subordinate to the image. Reserve space before fitting. */
+.visto-lightbox .visto-viewer-caption { flex: none; box-sizing: border-box; max-width: 100%; padding-top: 10px; line-height: 18px; font-size: var(--font-ui-small); font-weight: var(--font-normal); text-align: center; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.visto-lightbox .visto-lightbox-stage.visto-zoomed .visto-viewer-caption { visibility: hidden; }
+.visto-lightbox.visto-filmstrip-auto.visto-captioned .visto-lightbox-stage { bottom: max(var(--visto-viewer-gutter), 84px); }
+
+/* Hidden wins over each element's own display. Keep these rules last. */
+.visto-gallery .visto-section[hidden], .visto-gallery .visto-status[hidden], .visto-gallery .visto-missing[hidden], .visto-gallery .visto-media img[hidden] { display: none; }
+.visto-lightbox .visto-filmstrip[hidden], .visto-lightbox .visto-lightbox-status[hidden], .visto-lightbox .visto-viewer-caption[hidden], .visto-lightbox .visto-lightbox-stage img[hidden] { display: none; }
