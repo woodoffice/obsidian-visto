@@ -34,7 +34,7 @@
 .visto-lightbox .visto-lightbox-prev { left: 6px; }
 .visto-lightbox .visto-lightbox-next { right: 6px; }
 .visto-lightbox .visto-lightbox-status { font-size: var(--font-ui-small); color: var(--text-muted); }
-.visto-lightbox .visto-lightbox-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.visto-lightbox .visto-lightbox-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; white-space: nowrap; }
 @media (max-width: 520px) { .visto-lightbox { --visto-viewer-gutter: 34px; } .visto-lightbox .visto-lightbox-prev { left: 0; } .visto-lightbox .visto-lightbox-next { right: 0; } }
 .visto-lightbox { -webkit-app-region: no-drag; }
 
