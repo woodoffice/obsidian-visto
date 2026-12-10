@@ -315,6 +315,8 @@ var GalleryViewer = class {
   strip;
   stripOpen = false;
   palette;
+  swatchTip;
+  tipTimer;
   paletteRun = 0;
   thumbNodes = /* @__PURE__ */ new Map();
   thumbFocused = false;
@@ -391,6 +393,8 @@ var GalleryViewer = class {
     if (this.showPalette) {
       this.palette = this.stage.createDiv({ cls: "visto-palette", attr: { role: "group", "aria-label": "Colour palette" } });
       this.palette.hidden = true;
+      this.swatchTip = root.createDiv({ cls: "visto-swatch-tip", attr: { "aria-hidden": "true" } });
+      this.swatchTip.hidden = true;
     }
     this.stage.addEventListener("wheel", (event) => {
       event.preventDefault();
@@ -571,18 +575,57 @@ var GalleryViewer = class {
     if (!el) return;
     el.empty();
     for (const swatch of swatches) {
-      const button = el.createEl("button", { cls: "visto-swatch", attr: { type: "button", title: swatch.hex, "aria-label": "Copy colour " + swatch.hex } });
+      const button = el.createEl("button", { cls: "visto-swatch", attr: { type: "button", "aria-label": "Copy colour " + swatch.hex } });
       button.setCssProps({ "--visto-swatch": swatch.hex });
+      const label = () => "Copy colour " + swatch.hex;
+      button.addEventListener("pointerenter", (event) => this.showTip(label(), event.clientX, event.clientY));
+      button.addEventListener("pointermove", (event) => this.moveTip(event.clientX, event.clientY));
+      button.addEventListener("pointerleave", () => this.hideTip());
+      button.addEventListener("focus", () => {
+        const rect = button.getBoundingClientRect();
+        this.showTip(label(), rect.right, rect.top + rect.height / 2);
+      });
+      button.addEventListener("blur", () => this.hideTip());
       button.addEventListener("click", (event) => {
         event.stopPropagation();
         void navigator.clipboard.writeText(swatch.hex).then(
-          () => new import_obsidian.Notice("Copied " + swatch.hex),
+          () => this.confirmTip("Copied " + swatch.hex),
           () => new import_obsidian.Notice("Could not copy " + swatch.hex)
         );
       });
     }
     el.hidden = swatches.length === 0;
     this.placePalette();
+  }
+  /** A quiet label beside the pointer names the colour a click will copy. */
+  showTip(text, x, y) {
+    const tip = this.swatchTip;
+    if (!tip) return;
+    if (this.tipTimer !== void 0) {
+      this.win.clearTimeout(this.tipTimer);
+      this.tipTimer = void 0;
+    }
+    tip.setText(text);
+    tip.hidden = false;
+    this.moveTip(x, y);
+  }
+  moveTip(x, y) {
+    const tip = this.swatchTip;
+    if (!tip || tip.hidden) return;
+    tip.setCssProps({ "--visto-tip-x": x + 14 + "px", "--visto-tip-y": y + "px" });
+  }
+  hideTip() {
+    if (this.swatchTip) this.swatchTip.hidden = true;
+  }
+  confirmTip(text) {
+    const tip = this.swatchTip;
+    if (!tip || tip.hidden) return;
+    tip.setText(text);
+    if (this.tipTimer !== void 0) this.win.clearTimeout(this.tipTimer);
+    this.tipTimer = this.win.setTimeout(() => {
+      this.tipTimer = void 0;
+      this.hideTip();
+    }, 1200);
   }
   /** Beside the image's top right corner when there is room, otherwise just inside it. */
   placePalette() {
@@ -669,6 +712,7 @@ var GalleryViewer = class {
     if (this.palette) {
       this.palette.empty();
       this.palette.hidden = true;
+      this.hideTip();
     }
     this.status.hidden = false;
     this.status.setText("Loading image\u2026");
@@ -767,6 +811,10 @@ var GalleryViewer = class {
     if (this.hideTimer !== void 0) {
       this.win.clearTimeout(this.hideTimer);
       this.hideTimer = void 0;
+    }
+    if (this.tipTimer !== void 0) {
+      this.win.clearTimeout(this.tipTimer);
+      this.tipTimer = void 0;
     }
     this.menu?.hide();
     this.menu = void 0;

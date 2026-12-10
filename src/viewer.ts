@@ -93,6 +93,8 @@ export class GalleryViewer {
   private strip?: HTMLElement;
   private stripOpen = false;
   private palette?: HTMLElement;
+  private swatchTip?: HTMLElement;
+  private tipTimer?: number;
   private paletteRun = 0;
   private thumbNodes = new Map<number, HTMLButtonElement>();
   private thumbFocused = false;
@@ -183,6 +185,8 @@ export class GalleryViewer {
     if (this.showPalette) {
       this.palette = this.stage.createDiv({ cls: 'visto-palette', attr: { role: 'group', 'aria-label': 'Colour palette' } });
       this.palette.hidden = true;
+      this.swatchTip = root.createDiv({ cls: 'visto-swatch-tip', attr: { 'aria-hidden': 'true' } });
+      this.swatchTip.hidden = true;
     }
     this.stage.addEventListener('wheel', event => {
       event.preventDefault();
@@ -375,18 +379,61 @@ export class GalleryViewer {
     if (!el) return;
     el.empty();
     for (const swatch of swatches) {
-      const button = el.createEl('button', { cls: 'visto-swatch', attr: { type: 'button', title: swatch.hex, 'aria-label': 'Copy colour ' + swatch.hex } });
+      const button = el.createEl('button', { cls: 'visto-swatch', attr: { type: 'button', 'aria-label': 'Copy colour ' + swatch.hex } });
       button.setCssProps({ '--visto-swatch': swatch.hex });
+      const label = () => 'Copy colour ' + swatch.hex;
+      button.addEventListener('pointerenter', event => this.showTip(label(), event.clientX, event.clientY));
+      button.addEventListener('pointermove', event => this.moveTip(event.clientX, event.clientY));
+      button.addEventListener('pointerleave', () => this.hideTip());
+      button.addEventListener('focus', () => {
+        const rect = button.getBoundingClientRect();
+        this.showTip(label(), rect.right, rect.top + rect.height / 2);
+      });
+      button.addEventListener('blur', () => this.hideTip());
       button.addEventListener('click', event => {
         event.stopPropagation();
         void navigator.clipboard.writeText(swatch.hex).then(
-          () => new Notice('Copied ' + swatch.hex),
+          () => this.confirmTip('Copied ' + swatch.hex),
           () => new Notice('Could not copy ' + swatch.hex),
         );
       });
     }
     el.hidden = swatches.length === 0;
     this.placePalette();
+  }
+
+  /** A quiet label beside the pointer names the colour a click will copy. */
+  private showTip(text: string, x: number, y: number): void {
+    const tip = this.swatchTip;
+    if (!tip) return;
+    if (this.tipTimer !== undefined) {
+      this.win.clearTimeout(this.tipTimer);
+      this.tipTimer = undefined;
+    }
+    tip.setText(text);
+    tip.hidden = false;
+    this.moveTip(x, y);
+  }
+
+  private moveTip(x: number, y: number): void {
+    const tip = this.swatchTip;
+    if (!tip || tip.hidden) return;
+    tip.setCssProps({ '--visto-tip-x': x + 14 + 'px', '--visto-tip-y': y + 'px' });
+  }
+
+  private hideTip(): void {
+    if (this.swatchTip) this.swatchTip.hidden = true;
+  }
+
+  private confirmTip(text: string): void {
+    const tip = this.swatchTip;
+    if (!tip || tip.hidden) return;
+    tip.setText(text);
+    if (this.tipTimer !== undefined) this.win.clearTimeout(this.tipTimer);
+    this.tipTimer = this.win.setTimeout(() => {
+      this.tipTimer = undefined;
+      this.hideTip();
+    }, 1200);
   }
 
   /** Beside the image's top right corner when there is room, otherwise just inside it. */
@@ -478,6 +525,7 @@ export class GalleryViewer {
     if (this.palette) {
       this.palette.empty();
       this.palette.hidden = true;
+      this.hideTip();
     }
     this.status.hidden = false;
     this.status.setText('Loading image…');
@@ -581,6 +629,10 @@ export class GalleryViewer {
     if (this.hideTimer !== undefined) {
       this.win.clearTimeout(this.hideTimer);
       this.hideTimer = undefined;
+    }
+    if (this.tipTimer !== undefined) {
+      this.win.clearTimeout(this.tipTimer);
+      this.tipTimer = undefined;
     }
     this.menu?.hide();
     this.menu = undefined;
