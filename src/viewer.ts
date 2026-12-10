@@ -1,5 +1,7 @@
-import { App, Menu, Scope, setIcon } from 'obsidian';
+import { App, Menu, Notice, Scope, setIcon } from 'obsidian';
 import type { ImageSource } from './image';
+import { extractPalette } from './palette';
+import type { Swatch } from './palette';
 
 export type FilmstripMode = 'auto' | 'always' | 'off';
 
@@ -26,6 +28,38 @@ const SCRUB_STEP = THUMB_WIDTH + THUMB_GAP;
 const GESTURE_IDLE = 180;
 /** Horizontal travel on the image that counts as a swipe to the next or previous image. */
 const SWIPE_DISTANCE = 40;
+
+/** Longest side of the copy an image is reduced to before sampling its colours. */
+const SAMPLE_SIZE = 96;
+const PALETTE_SIZE = 5;
+const SWATCH = 28;
+const SWATCH_GAP = 20;
+/** Palettes by image key, so revisiting an image doesn't sample it again. */
+const palettes = new Map<string, Swatch[]>();
+
+function samplePalette(image: HTMLImageElement): Swatch[] | undefined {
+  const { naturalWidth: w, naturalHeight: h } = image;
+  if (!w || !h) return;
+  const scale = Math.min(1, SAMPLE_SIZE / Math.max(w, h));
+  const canvas = createEl('canvas', { attr: { width: String(Math.max(1, Math.round(w * scale))), height: String(Math.max(1, Math.round(h * scale))) } });
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return;
+  try {
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return extractPalette(ctx.getImageData(0, 0, canvas.width, canvas.height).data, PALETTE_SIZE);
+  } catch {
+    // A cross-origin image without CORS taints the canvas and can't be read.
+    return;
+  }
+}
+
+function rememberPalette(key: string, swatches: Swatch[]): void {
+  palettes.set(key, swatches);
+  if (palettes.size > 500) {
+    const oldest = palettes.keys().next().value;
+    if (oldest !== undefined) palettes.delete(oldest);
+  }
+}
 
 /** Pixel delta along the dominant axis, normalised for line-based wheels. */
 function wheelDelta(event: WheelEvent): number {
@@ -57,6 +91,9 @@ export class GalleryViewer {
   private next!: HTMLButtonElement;
   private exit!: HTMLButtonElement;
   private strip?: HTMLElement;
+  private stripOpen = false;
+  private palette?: HTMLElement;
+  private paletteRun = 0;
   private thumbNodes = new Map<number, HTMLButtonElement>();
   private thumbFocused = false;
   private stripHovered = false;
@@ -80,6 +117,7 @@ export class GalleryViewer {
     private readonly origin: HTMLElement,
     private readonly closed: () => void,
     private readonly stripMode: FilmstripMode = 'auto',
+    private readonly showPalette = false,
   ) {
     this.index = index;
     this.win = origin.ownerDocument.defaultView ?? window;
@@ -114,7 +152,7 @@ export class GalleryViewer {
       root.classList.toggle('visto-filmstrip-auto', this.stripMode === 'auto');
       const strip = root.createDiv({ cls: 'visto-filmstrip', attr: { role: 'group' } });
       this.strip = strip;
-      strip.hidden = this.stripMode === 'auto';
+      this.setStripOpen(this.stripMode === 'always');
       strip.addEventListener('pointerenter', () => {
         this.stripHovered = true;
         this.revealFilmstrip();
@@ -130,7 +168,7 @@ export class GalleryViewer {
       strip.addEventListener('focusout', event => {
         const next = event.relatedTarget;
         this.thumbFocused = next instanceof Node && this.strip?.contains(next) === true;
-        if (this.strip && !this.strip.hidden) this.revealFilmstrip();
+        if (this.stripOpen) this.revealFilmstrip();
       });
       strip.addEventListener('wheel', event => {
         event.preventDefault();
@@ -141,6 +179,10 @@ export class GalleryViewer {
         const nearBottom = event.clientY >= root.getBoundingClientRect().bottom - FILMSTRIP_REVEAL_EDGE;
         if (overImage || nearBottom) this.revealFilmstrip();
       });
+    }
+    if (this.showPalette) {
+      this.palette = this.stage.createDiv({ cls: 'visto-palette', attr: { role: 'group', 'aria-label': 'Colour palette' } });
+      this.palette.hidden = true;
     }
     this.stage.addEventListener('wheel', event => {
       event.preventDefault();
@@ -183,7 +225,7 @@ export class GalleryViewer {
     this.stage.addEventListener('lostpointercapture', end);
     this.resize = new ResizeObserver(() => {
       this.fit();
-      if (this.strip && !this.strip.hidden) this.updateFilmstrip();
+      if (this.stripOpen) this.updateFilmstrip();
     });
     this.resize.observe(root);
     const scope = new Scope();
@@ -201,8 +243,9 @@ export class GalleryViewer {
     key([], '-', () => this.zoom(this.scale / 1.3));
     key([], 'o', () => this.openNote());
     const tab = (direction: 1 | -1) => {
-      const currentThumb = this.strip && !this.strip.hidden ? this.thumbNodes.get(this.index) : undefined;
-      const controls = [this.exit, this.previous, this.next, currentThumb].filter((button): button is HTMLButtonElement => !!button && !button.disabled);
+      const currentThumb = this.stripOpen ? this.thumbNodes.get(this.index) : undefined;
+      const swatches = this.palette && !this.palette.hidden ? Array.from(this.palette.querySelectorAll('button')) : [];
+      const controls = [this.exit, this.previous, this.next, ...swatches, currentThumb].filter((button): button is HTMLButtonElement => !!button && !button.disabled);
       const current = controls.findIndex(button => button === doc.activeElement);
       const next = current === -1 ? (direction === 1 ? 0 : controls.length - 1) : (current + direction + controls.length) % controls.length;
       controls[next]?.focus({ preventScroll: true });
@@ -271,23 +314,93 @@ export class GalleryViewer {
     this.move(this.swipe > 0 ? 1 : -1);
   }
 
-  private revealFilmstrip(): void {
+  /** The strip fades and rises in, and fades out again; while it is closed it can't be focused or clicked. */
+  private setStripOpen(open: boolean): void {
     const strip = this.strip;
     if (!strip) return;
+    this.stripOpen = open;
+    strip.classList.toggle('is-open', open);
+    strip.inert = !open;
+    strip.setAttribute('aria-hidden', open ? 'false' : 'true');
+    this.root?.classList.toggle('visto-strip-open', open);
+  }
+
+  private revealFilmstrip(): void {
+    if (!this.strip) return;
     if (this.hideTimer !== undefined) {
       this.win.clearTimeout(this.hideTimer);
       this.hideTimer = undefined;
     }
-    if (strip.hidden) {
-      strip.hidden = false;
+    if (!this.stripOpen) {
       this.updateFilmstrip();
+      this.setStripOpen(true);
     }
     if (this.stripMode === 'auto' && !this.stripHovered && !this.thumbFocused) {
       this.hideTimer = this.win.setTimeout(() => {
         this.hideTimer = undefined;
-        if (this.strip && !this.stripHovered && !this.thumbFocused) this.strip.hidden = true;
+        if (!this.stripHovered && !this.thumbFocused) this.setStripOpen(false);
       }, FILMSTRIP_IDLE);
     }
+  }
+
+  private loadPalette(item: ViewerItem, picture: HTMLImageElement): void {
+    const el = this.palette;
+    if (!el) return;
+    const run = ++this.paletteRun;
+    const cached = palettes.get(item.image.key);
+    if (cached) return this.renderPalette(cached);
+    const local = item.image.remote ? undefined : samplePalette(picture);
+    if (local) {
+      rememberPalette(item.image.key, local);
+      return this.renderPalette(local);
+    }
+    if (!item.image.remote) return;
+    // The displayed remote image can't be read, so ask the site for a CORS copy.
+    // Sites that don't allow it simply get no palette.
+    const probe = new Image();
+    probe.crossOrigin = 'anonymous';
+    probe.referrerPolicy = 'no-referrer';
+    probe.decoding = 'async';
+    probe.addEventListener('load', () => {
+      const swatches = samplePalette(probe);
+      if (!swatches) return;
+      rememberPalette(item.image.key, swatches);
+      if (run === this.paletteRun) this.renderPalette(swatches);
+    }, { once: true });
+    probe.src = item.image.src;
+  }
+
+  private renderPalette(swatches: Swatch[]): void {
+    const el = this.palette;
+    if (!el) return;
+    el.empty();
+    for (const swatch of swatches) {
+      const button = el.createEl('button', { cls: 'visto-swatch', attr: { type: 'button', title: swatch.hex, 'aria-label': 'Copy colour ' + swatch.hex } });
+      button.setCssProps({ '--visto-swatch': swatch.hex });
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        void navigator.clipboard.writeText(swatch.hex).then(
+          () => new Notice('Copied ' + swatch.hex),
+          () => new Notice('Could not copy ' + swatch.hex),
+        );
+      });
+    }
+    el.hidden = swatches.length === 0;
+    this.placePalette();
+  }
+
+  /** Beside the image's top right corner when there is room, otherwise just inside it. */
+  private placePalette(): void {
+    const el = this.palette;
+    const picture = this.picture;
+    if (!el || el.hidden || !picture || picture.hidden) return;
+    const right = picture.offsetLeft + picture.offsetWidth;
+    const outside = right + SWATCH_GAP + SWATCH <= this.stage.clientWidth;
+    el.classList.toggle('is-inside', !outside);
+    el.setCssProps({
+      '--visto-palette-left': (outside ? right + SWATCH_GAP : right - SWATCH - 12) + 'px',
+      '--visto-palette-top': picture.offsetTop + (outside ? 0 : 12) + 'px',
+    });
   }
 
   private updateFilmstrip(): void {
@@ -361,6 +474,11 @@ export class GalleryViewer {
     this.drag = undefined;
     this.releasePicture?.();
     this.releasePicture = undefined;
+    this.paletteRun++;
+    if (this.palette) {
+      this.palette.empty();
+      this.palette.hidden = true;
+    }
     this.status.hidden = false;
     this.status.setText('Loading image…');
     const existing = item.loadedImage();
@@ -381,6 +499,7 @@ export class GalleryViewer {
       this.status.hidden = true;
       picture.hidden = false;
       this.fit();
+      this.loadPalette(item, picture);
     };
     const failed = () => {
       if (this.picture !== picture) return;
@@ -415,7 +534,7 @@ export class GalleryViewer {
       picture.src = item.image.src;
       if (picture.complete && picture.naturalWidth > 0) loaded();
     }
-    if (this.strip && !this.strip.hidden) this.updateFilmstrip();
+    if (this.stripOpen) this.updateFilmstrip();
     if (this.thumbFocused) this.thumbNodes.get(this.index)?.focus({ preventScroll: true });
   }
 
@@ -428,6 +547,7 @@ export class GalleryViewer {
     picture.style.width = w * factor + 'px';
     picture.style.height = h * factor + 'px';
     this.transform();
+    this.placePalette();
   }
 
   private availableImageHeight(): number {

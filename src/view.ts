@@ -378,7 +378,7 @@ export class VistoView extends BasesView {
     this.viewer?.close();
     this.viewer = new GalleryViewer(this.app, items, index, origin, () => {
       this.viewer = undefined;
-    }, filmstripMode(this.config.get('filmstrip')));
+    }, filmstripMode(this.config.get('filmstrip')), this.config.get('palette') === true);
     this.viewer.open();
   }
 

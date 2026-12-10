@@ -12,6 +12,7 @@ const options: BasesOptions[] = [
   { type: 'toggle', key: 'titles', displayName: 'Show titles', default: true },
   { type: 'toggle', key: 'properties', displayName: 'Show selected properties', default: false },
   { type: 'dropdown', key: 'filmstrip', displayName: 'Filmstrip', default: 'auto', options: { auto: 'Auto', always: 'Always', off: 'Off' } },
+  { type: 'toggle', key: 'palette', displayName: 'Colour palette', default: false },
 ];
 
 function viewOptions(config: BasesViewConfig): BasesAllOptions[] {

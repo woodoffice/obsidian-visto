@@ -188,6 +188,88 @@ function layout(ratios, width, size, gap, caption, mode, final = true, gridRatio
 
 // src/viewer.ts
 var import_obsidian = require("obsidian");
+
+// src/palette.ts
+function box(pixels) {
+  const min = [255, 255, 255];
+  const max = [0, 0, 0];
+  for (const p of pixels) for (let c = 0; c < 3; c++) {
+    const v = p[c] ?? 0;
+    if (v < (min[c] ?? 0)) min[c] = v;
+    if (v > (max[c] ?? 0)) max[c] = v;
+  }
+  const ranges = [0, 1, 2].map((c) => (max[c] ?? 0) - (min[c] ?? 0));
+  const range = Math.max(...ranges);
+  return { pixels, range, channel: ranges.indexOf(range) };
+}
+function hex([r, g, b]) {
+  return "#" + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+}
+function saturation([r, g, b]) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  return max === 0 ? 0 : (max - min) / max;
+}
+function distance(a, b) {
+  const dr = a[0] - b[0];
+  const dg = a[1] - b[1];
+  const db = a[2] - b[2];
+  return Math.sqrt(2 * dr * dr + 4 * dg * dg + 3 * db * db) / 3;
+}
+function extractPalette(data, count = 5, regions = 16) {
+  const pixels = [];
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    if ((data[i + 3] ?? 0) < 128) continue;
+    pixels.push([data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0]);
+  }
+  if (!pixels.length) return [];
+  const boxes = [box(pixels)];
+  while (boxes.length < regions) {
+    let pick = -1;
+    let best = 0;
+    boxes.forEach((b, i) => {
+      const score = b.range * Math.sqrt(b.pixels.length);
+      if (b.pixels.length > 1 && b.range > 0 && score > best) {
+        best = score;
+        pick = i;
+      }
+    });
+    if (pick < 0) break;
+    const target = boxes[pick];
+    if (!target) break;
+    const c = target.channel;
+    const sorted = [...target.pixels].sort((a, b) => a[c] - b[c]);
+    const mid = Math.floor(sorted.length / 2);
+    boxes.splice(pick, 1, box(sorted.slice(0, mid)), box(sorted.slice(mid)));
+  }
+  const candidates = boxes.map((b) => {
+    const sum = [0, 0, 0];
+    for (const p of b.pixels) {
+      sum[0] += p[0];
+      sum[1] += p[1];
+      sum[2] += p[2];
+    }
+    const n = b.pixels.length;
+    const rgb = [sum[0] / n, sum[1] / n, sum[2] / n];
+    const weight = n / pixels.length;
+    return { rgb, weight, score: Math.sqrt(weight) * (0.3 + saturation(rgb)) };
+  }).sort((a, b) => b.score - a.score);
+  const chosen = [];
+  for (const minimum of [48, 28, 12, 0]) {
+    for (const candidate of candidates) {
+      if (chosen.length >= count) break;
+      if (chosen.includes(candidate)) continue;
+      if (chosen.every((other) => distance(other.rgb, candidate.rgb) >= minimum)) chosen.push(candidate);
+    }
+    if (chosen.length >= count) break;
+  }
+  return chosen.map(({ rgb, weight }) => {
+    const rounded = [Math.round(rgb[0]), Math.round(rgb[1]), Math.round(rgb[2])];
+    return { hex: hex(rounded), rgb: rounded, weight };
+  });
+}
+
+// src/viewer.ts
 function filmstripMode(value) {
   return value === "always" || value === "off" ? value : "auto";
 }
@@ -199,17 +281,44 @@ var MAX_THUMBS = 15;
 var SCRUB_STEP = THUMB_WIDTH + THUMB_GAP;
 var GESTURE_IDLE = 180;
 var SWIPE_DISTANCE = 40;
+var SAMPLE_SIZE = 96;
+var PALETTE_SIZE = 5;
+var SWATCH = 28;
+var SWATCH_GAP = 20;
+var palettes = /* @__PURE__ */ new Map();
+function samplePalette(image) {
+  const { naturalWidth: w, naturalHeight: h } = image;
+  if (!w || !h) return;
+  const scale = Math.min(1, SAMPLE_SIZE / Math.max(w, h));
+  const canvas = createEl("canvas", { attr: { width: String(Math.max(1, Math.round(w * scale))), height: String(Math.max(1, Math.round(h * scale))) } });
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return;
+  try {
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return extractPalette(ctx.getImageData(0, 0, canvas.width, canvas.height).data, PALETTE_SIZE);
+  } catch {
+    return;
+  }
+}
+function rememberPalette(key, swatches) {
+  palettes.set(key, swatches);
+  if (palettes.size > 500) {
+    const oldest = palettes.keys().next().value;
+    if (oldest !== void 0) palettes.delete(oldest);
+  }
+}
 function wheelDelta(event) {
   const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
   return event.deltaMode === WheelEvent.DOM_DELTA_LINE ? delta * 40 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? delta * 400 : delta;
 }
 var GalleryViewer = class {
-  constructor(app, items, index, origin, closed, stripMode = "auto") {
+  constructor(app, items, index, origin, closed, stripMode = "auto", showPalette = false) {
     this.app = app;
     this.items = items;
     this.origin = origin;
     this.closed = closed;
     this.stripMode = stripMode;
+    this.showPalette = showPalette;
     this.index = index;
     this.win = origin.ownerDocument.defaultView ?? window;
   }
@@ -228,6 +337,9 @@ var GalleryViewer = class {
   next;
   exit;
   strip;
+  stripOpen = false;
+  palette;
+  paletteRun = 0;
   thumbNodes = /* @__PURE__ */ new Map();
   thumbFocused = false;
   stripHovered = false;
@@ -272,7 +384,7 @@ var GalleryViewer = class {
       root.classList.toggle("visto-filmstrip-auto", this.stripMode === "auto");
       const strip = root.createDiv({ cls: "visto-filmstrip", attr: { role: "group" } });
       this.strip = strip;
-      strip.hidden = this.stripMode === "auto";
+      this.setStripOpen(this.stripMode === "always");
       strip.addEventListener("pointerenter", () => {
         this.stripHovered = true;
         this.revealFilmstrip();
@@ -288,7 +400,7 @@ var GalleryViewer = class {
       strip.addEventListener("focusout", (event) => {
         const next = event.relatedTarget;
         this.thumbFocused = next instanceof Node && this.strip?.contains(next) === true;
-        if (this.strip && !this.strip.hidden) this.revealFilmstrip();
+        if (this.stripOpen) this.revealFilmstrip();
       });
       strip.addEventListener("wheel", (event) => {
         event.preventDefault();
@@ -299,6 +411,10 @@ var GalleryViewer = class {
         const nearBottom = event.clientY >= root.getBoundingClientRect().bottom - FILMSTRIP_REVEAL_EDGE;
         if (overImage || nearBottom) this.revealFilmstrip();
       });
+    }
+    if (this.showPalette) {
+      this.palette = this.stage.createDiv({ cls: "visto-palette", attr: { role: "group", "aria-label": "Colour palette" } });
+      this.palette.hidden = true;
     }
     this.stage.addEventListener("wheel", (event) => {
       event.preventDefault();
@@ -341,7 +457,7 @@ var GalleryViewer = class {
     this.stage.addEventListener("lostpointercapture", end);
     this.resize = new ResizeObserver(() => {
       this.fit();
-      if (this.strip && !this.strip.hidden) this.updateFilmstrip();
+      if (this.stripOpen) this.updateFilmstrip();
     });
     this.resize.observe(root);
     const scope = new import_obsidian.Scope();
@@ -359,8 +475,9 @@ var GalleryViewer = class {
     key([], "-", () => this.zoom(this.scale / 1.3));
     key([], "o", () => this.openNote());
     const tab = (direction) => {
-      const currentThumb = this.strip && !this.strip.hidden ? this.thumbNodes.get(this.index) : void 0;
-      const controls = [this.exit, this.previous, this.next, currentThumb].filter((button) => !!button && !button.disabled);
+      const currentThumb = this.stripOpen ? this.thumbNodes.get(this.index) : void 0;
+      const swatches = this.palette && !this.palette.hidden ? Array.from(this.palette.querySelectorAll("button")) : [];
+      const controls = [this.exit, this.previous, this.next, ...swatches, currentThumb].filter((button) => !!button && !button.disabled);
       const current = controls.findIndex((button) => button === doc.activeElement);
       const next = current === -1 ? direction === 1 ? 0 : controls.length - 1 : (current + direction + controls.length) % controls.length;
       controls[next]?.focus({ preventScroll: true });
@@ -422,23 +539,87 @@ var GalleryViewer = class {
     this.swiped = true;
     this.move(this.swipe > 0 ? 1 : -1);
   }
-  revealFilmstrip() {
+  /** The strip fades and rises in, and fades out again; while it is closed it can't be focused or clicked. */
+  setStripOpen(open) {
     const strip = this.strip;
     if (!strip) return;
+    this.stripOpen = open;
+    strip.classList.toggle("is-open", open);
+    strip.inert = !open;
+    strip.setAttribute("aria-hidden", open ? "false" : "true");
+    this.root?.classList.toggle("visto-strip-open", open);
+  }
+  revealFilmstrip() {
+    if (!this.strip) return;
     if (this.hideTimer !== void 0) {
       this.win.clearTimeout(this.hideTimer);
       this.hideTimer = void 0;
     }
-    if (strip.hidden) {
-      strip.hidden = false;
+    if (!this.stripOpen) {
       this.updateFilmstrip();
+      this.setStripOpen(true);
     }
     if (this.stripMode === "auto" && !this.stripHovered && !this.thumbFocused) {
       this.hideTimer = this.win.setTimeout(() => {
         this.hideTimer = void 0;
-        if (this.strip && !this.stripHovered && !this.thumbFocused) this.strip.hidden = true;
+        if (!this.stripHovered && !this.thumbFocused) this.setStripOpen(false);
       }, FILMSTRIP_IDLE);
     }
+  }
+  loadPalette(item, picture) {
+    const el = this.palette;
+    if (!el) return;
+    const run = ++this.paletteRun;
+    const cached = palettes.get(item.image.key);
+    if (cached) return this.renderPalette(cached);
+    const local = item.image.remote ? void 0 : samplePalette(picture);
+    if (local) {
+      rememberPalette(item.image.key, local);
+      return this.renderPalette(local);
+    }
+    if (!item.image.remote) return;
+    const probe = new Image();
+    probe.crossOrigin = "anonymous";
+    probe.referrerPolicy = "no-referrer";
+    probe.decoding = "async";
+    probe.addEventListener("load", () => {
+      const swatches = samplePalette(probe);
+      if (!swatches) return;
+      rememberPalette(item.image.key, swatches);
+      if (run === this.paletteRun) this.renderPalette(swatches);
+    }, { once: true });
+    probe.src = item.image.src;
+  }
+  renderPalette(swatches) {
+    const el = this.palette;
+    if (!el) return;
+    el.empty();
+    for (const swatch of swatches) {
+      const button = el.createEl("button", { cls: "visto-swatch", attr: { type: "button", title: swatch.hex, "aria-label": "Copy colour " + swatch.hex } });
+      button.setCssProps({ "--visto-swatch": swatch.hex });
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        void navigator.clipboard.writeText(swatch.hex).then(
+          () => new import_obsidian.Notice("Copied " + swatch.hex),
+          () => new import_obsidian.Notice("Could not copy " + swatch.hex)
+        );
+      });
+    }
+    el.hidden = swatches.length === 0;
+    this.placePalette();
+  }
+  /** Beside the image's top right corner when there is room, otherwise just inside it. */
+  placePalette() {
+    const el = this.palette;
+    const picture = this.picture;
+    if (!el || el.hidden || !picture || picture.hidden) return;
+    const right = picture.offsetLeft + picture.offsetWidth;
+    const outside = right + SWATCH_GAP + SWATCH <= this.stage.clientWidth;
+    el.classList.toggle("is-inside", !outside);
+    el.setCssProps({
+      "--visto-palette-left": (outside ? right + SWATCH_GAP : right - SWATCH - 12) + "px",
+      "--visto-palette-top": picture.offsetTop + (outside ? 0 : 12) + "px"
+    });
   }
   updateFilmstrip() {
     const strip = this.strip;
@@ -508,6 +689,11 @@ var GalleryViewer = class {
     this.drag = void 0;
     this.releasePicture?.();
     this.releasePicture = void 0;
+    this.paletteRun++;
+    if (this.palette) {
+      this.palette.empty();
+      this.palette.hidden = true;
+    }
     this.status.hidden = false;
     this.status.setText("Loading image\u2026");
     const existing = item.loadedImage();
@@ -528,6 +714,7 @@ var GalleryViewer = class {
       this.status.hidden = true;
       picture.hidden = false;
       this.fit();
+      this.loadPalette(item, picture);
     };
     const failed = () => {
       if (this.picture !== picture) return;
@@ -562,7 +749,7 @@ var GalleryViewer = class {
       picture.src = item.image.src;
       if (picture.complete && picture.naturalWidth > 0) loaded();
     }
-    if (this.strip && !this.strip.hidden) this.updateFilmstrip();
+    if (this.stripOpen) this.updateFilmstrip();
     if (this.thumbFocused) this.thumbNodes.get(this.index)?.focus({ preventScroll: true });
   }
   fit() {
@@ -574,6 +761,7 @@ var GalleryViewer = class {
     picture.style.width = w * factor + "px";
     picture.style.height = h * factor + "px";
     this.transform();
+    this.placePalette();
   }
   availableImageHeight() {
     return Math.max(1, this.stage.clientHeight - (this.caption && !this.caption.hidden ? this.caption.offsetHeight : 0));
@@ -950,7 +1138,7 @@ var VistoView = class extends import_obsidian2.BasesView {
     this.viewer?.close();
     this.viewer = new GalleryViewer(this.app, items, index, origin, () => {
       this.viewer = void 0;
-    }, filmstripMode(this.config.get("filmstrip")));
+    }, filmstripMode(this.config.get("filmstrip")), this.config.get("palette") === true);
     this.viewer.open();
   }
   async loadNext() {
@@ -1008,12 +1196,12 @@ var VistoView = class extends import_obsidian2.BasesView {
       const result = layout(group.prepared.map((tile) => tile.ratio), width, this.size, this.gap, this.caption, this.mode, group.prepared.length === group.items.length, this.gridRatio);
       group.el.style.height = result.height + "px";
       for (let i = result.tiles.length; i < group.visible; i++) group.prepared[i]?.card.remove();
-      result.tiles.forEach((box, i) => {
+      result.tiles.forEach((box2, i) => {
         const prepared = group.prepared[i];
         if (!prepared) return;
         const { card, media } = prepared;
-        Object.assign(card.style, { left: box.x + "px", top: box.y + "px", width: box.width + "px", height: box.height + this.caption + "px" });
-        media.style.height = box.height + "px";
+        Object.assign(card.style, { left: box2.x + "px", top: box2.y + "px", width: box2.width + "px", height: box2.height + this.caption + "px" });
+        media.style.height = box2.height + "px";
         if (card.parentElement !== group.el) group.el.append(card);
       });
       group.visible = result.tiles.length;
@@ -1046,7 +1234,8 @@ var options = [
   { type: "slider", key: "radius", displayName: "Corner radius", default: 0, min: 0, max: 24, step: 2 },
   { type: "toggle", key: "titles", displayName: "Show titles", default: true },
   { type: "toggle", key: "properties", displayName: "Show selected properties", default: false },
-  { type: "dropdown", key: "filmstrip", displayName: "Filmstrip", default: "auto", options: { auto: "Auto", always: "Always", off: "Off" } }
+  { type: "dropdown", key: "filmstrip", displayName: "Filmstrip", default: "auto", options: { auto: "Auto", always: "Always", off: "Off" } },
+  { type: "toggle", key: "palette", displayName: "Colour palette", default: false }
 ];
 function viewOptions(config) {
   const shouldHide = () => config.get("layout") !== "grid";

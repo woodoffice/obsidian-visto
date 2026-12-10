@@ -43,6 +43,14 @@ Open an image to study it without leaving your collection.
 - Open the note behind the image.
 - Return to where you were in the gallery.
 
+## Colour
+
+Every image contains a palette.
+
+Turn on **Colour palette** in the view's settings, and Visto shows five representative colours beside each image you open. Click a colour to copy its HEX value.
+
+Colours are sampled on your device. Images from the web are sampled only when their website allows it.
+
 ## Make connections
 
 Because Visto is built on Obsidian Bases, the same collection can be viewed in different ways.
