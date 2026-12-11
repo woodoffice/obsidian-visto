@@ -190,6 +190,7 @@ function layout(ratios, width, size, gap, caption, mode, final = true, gridRatio
 var import_obsidian = require("obsidian");
 
 // src/palette.ts
+var MERGE = 32;
 function hex([r, g, b]) {
   return "#" + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
 }
@@ -204,7 +205,7 @@ function distance(a, b) {
   const db = a[2] - b[2];
   return Math.sqrt(2 * dr * dr + 4 * dg * dg + 3 * db * db) / 3;
 }
-function extractPalette(data, count = 5) {
+function extractPalette(data, count = 6) {
   const cells = /* @__PURE__ */ new Map();
   let total = 0;
   for (let i = 0; i + 3 < data.length; i += 4) {
@@ -225,10 +226,28 @@ function extractPalette(data, count = 5) {
     total++;
   }
   if (!total) return [];
-  const candidates = [...cells.values()].map(({ sum, n }) => {
-    const rgb = [sum[0] / n, sum[1] / n, sum[2] / n];
-    const weight = n / total;
-    return { rgb, weight, score: Math.sqrt(weight) * (0.15 + saturation(rgb)) };
+  const ordered = [...cells.values()].map(({ sum, n }) => ({ rgb: [sum[0] / n, sum[1] / n, sum[2] / n], n })).sort((a, b) => b.n - a.n);
+  const regions = [];
+  for (const cell of ordered) {
+    const vivid = cell.n * saturation(cell.rgb) ** 2;
+    const region = regions.find((r) => distance(r.mean, cell.rgb) < MERGE);
+    if (!region) {
+      regions.push({ sum: [cell.rgb[0] * cell.n, cell.rgb[1] * cell.n, cell.rgb[2] * cell.n], n: cell.n, mean: cell.rgb, face: cell.rgb, vivid });
+      continue;
+    }
+    region.sum[0] += cell.rgb[0] * cell.n;
+    region.sum[1] += cell.rgb[1] * cell.n;
+    region.sum[2] += cell.rgb[2] * cell.n;
+    region.n += cell.n;
+    region.mean = [region.sum[0] / region.n, region.sum[1] / region.n, region.sum[2] / region.n];
+    if (vivid > region.vivid) {
+      region.face = cell.rgb;
+      region.vivid = vivid;
+    }
+  }
+  const candidates = regions.map((region) => {
+    const weight = region.n / total;
+    return { rgb: region.face, weight, score: Math.sqrt(weight) * (0.1 + saturation(region.mean)) ** 1.5 };
   }).sort((a, b) => b.score - a.score);
   const chosen = [];
   for (const minimum of [40, 24, 12, 0]) {
@@ -257,8 +276,8 @@ var MAX_THUMBS = 15;
 var SCRUB_STEP = THUMB_WIDTH + THUMB_GAP;
 var GESTURE_IDLE = 180;
 var SWIPE_DISTANCE = 40;
-var SAMPLE_SIZE = 96;
-var PALETTE_SIZE = 5;
+var SAMPLE_SIZE = 128;
+var PALETTE_SIZE = 6;
 var SWATCH = 28;
 var SWATCH_GAP = 20;
 var palettes = /* @__PURE__ */ new Map();
@@ -576,7 +595,7 @@ var GalleryViewer = class {
     el.empty();
     for (const swatch of swatches) {
       const button = el.createEl("button", { cls: "visto-swatch", attr: { type: "button", "aria-label": "Copy colour " + swatch.hex } });
-      button.setCssProps({ "--visto-swatch": swatch.hex });
+      button.createSpan({ cls: "visto-swatch-dot" }).setCssProps({ "--visto-swatch": swatch.hex });
       const label = () => "Copy colour " + swatch.hex;
       button.addEventListener("pointerenter", (event) => this.showTip(label(), event.clientX, event.clientY));
       button.addEventListener("pointermove", (event) => this.moveTip(event.clientX, event.clientY));

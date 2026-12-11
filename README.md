@@ -47,7 +47,7 @@ Open an image to study it without leaving your collection.
 
 Every image contains a palette.
 
-Turn on **Colour palette** in the view's settings, and Visto shows five representative colours beside each image you open. Click a colour to copy its HEX value.
+Turn on **Colour palette** in the view's settings, and Visto shows six representative colours beside each image you open. Click a colour to copy its HEX value.
 
 Colours are sampled on your device. Images from the web are sampled only when their website allows it.
 

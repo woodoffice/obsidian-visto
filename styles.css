@@ -58,12 +58,13 @@
 /* Colour palette: sampled on this device, one click copies the HEX value. */
 .visto-lightbox .visto-palette { position: absolute; z-index: 1; left: var(--visto-palette-left, auto); top: var(--visto-palette-top, 0); display: flex; flex-direction: column; gap: 10px; animation: visto-reveal 200ms ease-out; transition: opacity 160ms ease-out; }
 .visto-lightbox .visto-lightbox-stage.visto-zoomed .visto-palette { opacity: 0; pointer-events: none; }
-.visto-lightbox button.visto-swatch, .visto-lightbox button.visto-swatch:hover { display: block; width: 28px; height: 28px; min-width: 0; padding: 0; margin: 0; border: 0; border-radius: 50%; background: var(--visto-swatch); box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover); cursor: pointer; transition: transform 120ms ease-out; }
-.visto-lightbox button.visto-swatch:hover { transform: scale(1.1); }
-.visto-lightbox button.visto-swatch:focus-visible { outline: 2px solid var(--text-normal); outline-offset: 2px; }
-.visto-lightbox .visto-palette.is-inside button.visto-swatch { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35), 0 1px 4px rgba(0, 0, 0, .35); }
+.visto-lightbox button.visto-swatch, .visto-lightbox button.visto-swatch:hover { display: block; width: 28px; height: 28px; min-width: 0; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; cursor: pointer; }
+.visto-lightbox .visto-swatch-dot { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--visto-swatch); box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover); transition: transform 120ms ease-out; }
+.visto-lightbox button.visto-swatch:hover .visto-swatch-dot { transform: scale(1.1); }
+.visto-lightbox button.visto-swatch:focus-visible { outline: 2px solid var(--text-normal); outline-offset: 2px; border-radius: 50%; }
+.visto-lightbox .visto-palette.is-inside .visto-swatch-dot { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35), 0 1px 4px rgba(0, 0, 0, .35); }
 .visto-lightbox .visto-swatch-tip { position: fixed; z-index: 3; left: var(--visto-tip-x, 0); top: var(--visto-tip-y, 0); transform: translateY(-50%); padding: 3px 7px; border-radius: var(--radius-s); background: var(--background-primary); box-shadow: 0 0 0 1px var(--background-modifier-border); color: var(--text-normal); font-family: var(--font-monospace); font-size: var(--font-ui-smaller); line-height: 16px; white-space: nowrap; pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .visto-lightbox .visto-palette { animation: none; } .visto-lightbox button.visto-swatch:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .visto-lightbox .visto-palette { animation: none; } .visto-lightbox button.visto-swatch:hover .visto-swatch-dot { transform: none; } }
 
 /* Hidden wins over each element's own display. Keep these rules last. */
 .visto-gallery .visto-section[hidden], .visto-gallery .visto-status[hidden], .visto-gallery .visto-missing[hidden], .visto-gallery .visto-media img[hidden] { display: none; }

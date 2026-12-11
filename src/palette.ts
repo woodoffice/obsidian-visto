@@ -7,6 +7,9 @@ export interface Swatch {
 
 type Pixel = [number, number, number];
 
+/** Cells closer than this join one region. */
+const MERGE = 32;
+
 function hex([r, g, b]: Pixel): string {
   return '#' + [r, g, b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
 }
@@ -26,13 +29,16 @@ function distance(a: Pixel, b: Pixel): number {
 }
 
 /**
- * Reduce RGBA pixel data to a few representative colours. Pixels are grouped
- * into small colour cells (16 levels per channel), so each cell keeps a pure
- * colour instead of an average of distant ones. The palette then prefers large
- * and vivid cells and skips colours too close to one already chosen, so an
- * accent such as a red shutter survives next to a large sky.
+ * Reduce RGBA pixel data to a few representative colours.
+ *
+ * Pixels are first grouped into small colour cells (16 levels per channel),
+ * then neighbouring cells are merged into regions, so a red skirt that spans
+ * light and shade counts as one region rather than many small ones. Regions
+ * are ranked by size and vividness, and each is shown by its most vivid
+ * well-populated cell instead of its average, which would drift toward grey.
+ * Colours too close to one already chosen are skipped.
  */
-export function extractPalette(data: ArrayLike<number>, count = 5): Swatch[] {
+export function extractPalette(data: ArrayLike<number>, count = 6): Swatch[] {
   const cells = new Map<number, { sum: Pixel; n: number }>();
   let total = 0;
   for (let i = 0; i + 3 < data.length; i += 4) {
@@ -53,10 +59,30 @@ export function extractPalette(data: ArrayLike<number>, count = 5): Swatch[] {
     total++;
   }
   if (!total) return [];
-  const candidates = [...cells.values()].map(({ sum, n }) => {
-    const rgb: Pixel = [sum[0] / n, sum[1] / n, sum[2] / n];
-    const weight = n / total;
-    return { rgb, weight, score: Math.sqrt(weight) * (0.15 + saturation(rgb)) };
+  const ordered = [...cells.values()]
+    .map(({ sum, n }) => ({ rgb: [sum[0] / n, sum[1] / n, sum[2] / n] as Pixel, n }))
+    .sort((a, b) => b.n - a.n);
+  const regions: { sum: Pixel; n: number; mean: Pixel; face: Pixel; vivid: number }[] = [];
+  for (const cell of ordered) {
+    const vivid = cell.n * saturation(cell.rgb) ** 2;
+    const region = regions.find(r => distance(r.mean, cell.rgb) < MERGE);
+    if (!region) {
+      regions.push({ sum: [cell.rgb[0] * cell.n, cell.rgb[1] * cell.n, cell.rgb[2] * cell.n], n: cell.n, mean: cell.rgb, face: cell.rgb, vivid });
+      continue;
+    }
+    region.sum[0] += cell.rgb[0] * cell.n;
+    region.sum[1] += cell.rgb[1] * cell.n;
+    region.sum[2] += cell.rgb[2] * cell.n;
+    region.n += cell.n;
+    region.mean = [region.sum[0] / region.n, region.sum[1] / region.n, region.sum[2] / region.n];
+    if (vivid > region.vivid) {
+      region.face = cell.rgb;
+      region.vivid = vivid;
+    }
+  }
+  const candidates = regions.map(region => {
+    const weight = region.n / total;
+    return { rgb: region.face, weight, score: Math.sqrt(weight) * (0.1 + saturation(region.mean)) ** 1.5 };
   }).sort((a, b) => b.score - a.score);
   const chosen: typeof candidates = [];
   for (const minimum of [40, 24, 12, 0]) {

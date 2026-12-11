@@ -30,8 +30,8 @@ const GESTURE_IDLE = 180;
 const SWIPE_DISTANCE = 40;
 
 /** Longest side of the copy an image is reduced to before sampling its colours. */
-const SAMPLE_SIZE = 96;
-const PALETTE_SIZE = 5;
+const SAMPLE_SIZE = 128;
+const PALETTE_SIZE = 6;
 const SWATCH = 28;
 const SWATCH_GAP = 20;
 /** Palettes by image key, so revisiting an image doesn't sample it again. */
@@ -380,7 +380,7 @@ export class GalleryViewer {
     el.empty();
     for (const swatch of swatches) {
       const button = el.createEl('button', { cls: 'visto-swatch', attr: { type: 'button', 'aria-label': 'Copy colour ' + swatch.hex } });
-      button.setCssProps({ '--visto-swatch': swatch.hex });
+      button.createSpan({ cls: 'visto-swatch-dot' }).setCssProps({ '--visto-swatch': swatch.hex });
       const label = () => 'Copy colour ' + swatch.hex;
       button.addEventListener('pointerenter', event => this.showTip(label(), event.clientX, event.clientY));
       button.addEventListener('pointermove', event => this.moveTip(event.clientX, event.clientY));
