@@ -39,7 +39,7 @@
 .visto-lightbox { -webkit-app-region: no-drag; }
 
 /* The automatic filmstrip overlays the lower edge without moving the image. */
-.visto-lightbox .visto-filmstrip { position: absolute; z-index: 2; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px; max-width: calc(100% - 60px); overflow: hidden; background: var(--background-primary); border-radius: var(--radius-s); opacity: 0; visibility: hidden; transform: translate(-50%, 8px); transition: opacity 200ms ease-out, transform 200ms ease-out, visibility 0s linear 200ms; }
+.visto-lightbox .visto-filmstrip { position: absolute; z-index: 2; left: 50%; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 6px; max-width: calc(100% - 60px); overflow: hidden; background: var(--background-primary); border-radius: var(--radius-s); opacity: 0; visibility: hidden; transform: translate(-50%, 8px); transition: opacity 200ms ease-out, transform 200ms ease-out, visibility 0s linear 200ms; }
 .visto-lightbox .visto-filmstrip.is-open { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 200ms ease-out, transform 200ms ease-out, visibility 0s; }
 .visto-lightbox.visto-filmstrip-permanent .visto-lightbox-stage { bottom: calc(var(--visto-viewer-gutter) + 66px); }
 .visto-lightbox .visto-filmstrip-thumb { display: block; flex: 0 0 76px; width: 76px; height: 56px; padding: 0; margin: 0; overflow: hidden; border: 0; border-radius: 0; box-shadow: none; background: var(--background-secondary); opacity: .82; cursor: pointer; }
