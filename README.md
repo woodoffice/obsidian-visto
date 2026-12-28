@@ -10,7 +10,7 @@ I built Visto for Atlas, my personal study of art, design and history. Over time
 
 Collecting and looking are two different things. Visto makes more room for the latter.
 
-By WOOD OFFICE.
+—Stanley Wood
 
 ## Use
 
